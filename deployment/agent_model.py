@@ -11,7 +11,22 @@ Must import cleanly:  python -c "import deployment.agent_model"
 
 from __future__ import annotations
 
-# TODO: import os, mlflow, build_graph, get_chat_llm, get_retriever, load_mcp_tools
-# TODO: validate env vars
-# TODO: graph = build_graph(...)
-# TODO: mlflow.models.set_model(graph)
+import mlflow
+
+from agent.graph import build_graph, load_mcp_tools
+from config import get_chat_llm, get_settings
+from rag.store import get_retriever
+
+# Validate required env vars at import time. config.get_settings() already
+# raises a clear OSError naming the exact missing variable (via _require),
+# so calling it here surfaces a readable error in serving logs instead of a
+# cryptic DEPLOYMENT_FAILED with no explanation.
+_settings = get_settings()
+
+llm = get_chat_llm()
+retriever = get_retriever()
+tools = load_mcp_tools()
+
+graph = build_graph(llm=llm, retriever=retriever, tools=tools)
+
+mlflow.models.set_model(graph)

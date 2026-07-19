@@ -1,11 +1,11 @@
 # Bonus A — CI/CD pipeline (.github/workflows/deploy.yml)
 #
-# TODO: Implement a lint -> test -> deploy workflow.
-#   - lint:   ruff check on agent/ and client/
-#   - test:   a smoke test that imports and compiles the graph
-#   - deploy: ONLY on push to main; log the model, register a new UC version,
-#             and update the serving endpoint. Use GitHub Secrets for
-#             DATABRICKS_HOST / DATABRICKS_TOKEN. Add a workflow_dispatch trigger.
+# lint -> test -> deploy.
+#   lint:   ruff check on agent/ and client/
+#   test:   offline smoke test that imports and compiles the graph (no Databricks)
+#   deploy: ONLY on push to main; logs the model, registers a new UC version,
+#           and updates the serving endpoint. Uses GitHub Secrets for
+#           DATABRICKS_HOST / DATABRICKS_TOKEN. Manual runs via workflow_dispatch.
 
 name: deploy
 
@@ -20,7 +20,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # TODO: install uv, sync deps, run `ruff check` and the smoke test
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Sync dependencies (incl. dev extras)
+        run: uv sync --extra dev
+
+      - name: Lint (ruff)
+        run: uv run ruff check agent/ client/
+
+      - name: Smoke test (offline graph build)
+        run: uv run pytest -q
 
   deploy:
     needs: lint-and-test
@@ -28,4 +42,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # TODO: install deps and run `python deployment/deploy.py` with secrets
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Sync dependencies
+        run: uv sync
+
+      - name: Deploy to Databricks
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+          DATABRICKS_MODEL: databricks-meta-llama-3-3-70b-instruct
+          EMBEDDINGS_ENDPOINT: databricks-gte-large-en
+          UC_CATALOG: cs4603
+          UC_SCHEMA: default
+          VECTOR_SEARCH_ENDPOINT: shoaibakram-vs-endpoint
+          VECTOR_SEARCH_INDEX: cs4603.default.shoaibakram_analyst_index
+          SERVING_ENDPOINT_NAME: shoaibakram-document-analyst
+        run: uv run python deployment/deploy.py
+
+      - name: Print deployed status
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+        run: |
+          uv run python -c "
+          from databricks.sdk import WorkspaceClient
+          w = WorkspaceClient()
+          s = w.serving_endpoints.get('shoaibakram-document-analyst')
+          print('endpoint:', s.name, '| ready:', s.state.ready)
+          "

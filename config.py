@@ -27,10 +27,15 @@ def _require(name: str) -> str:
 
 
 def get_settings() -> dict[str, str]:
-    """Return all configuration values, validating the required ones."""
+    """Return all configuration values.
+
+    host/token are optional: locally and in a Part 2 secret-scope deployment
+    they come from env vars, but under agents.deploy() they're provided by the
+    automatic auth context instead of env, so we don't hard-require them here.
+    """
     return {
-        "host": _require("DATABRICKS_HOST").rstrip("/"),
-        "token": _require("DATABRICKS_TOKEN"),
+        "host": os.environ.get("DATABRICKS_HOST", "").rstrip("/"),
+        "token": os.environ.get("DATABRICKS_TOKEN", ""),
         "model": _require("DATABRICKS_MODEL"),
         "embeddings": os.environ.get("EMBEDDINGS_ENDPOINT", "databricks-gte-large-en"),
         "vs_endpoint": os.environ.get("VECTOR_SEARCH_ENDPOINT", ""),
